@@ -3,20 +3,31 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # Rebuilds an existing tag's release from the current workflow, e.g. if the tag's run failed.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to build and attach, e.g. v1.0.0
+        required: true
 
 permissions:
   contents: write
 
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
   release:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - name: Check tag matches app version
         run: |
           APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
-          if [ "v$APP_VERSION" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match CFBundleShortVersionString $APP_VERSION in Resources/Info.plist"
+          if [ "v$APP_VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match CFBundleShortVersionString $APP_VERSION in Resources/Info.plist"
             exit 1
           fi
       - name: Test
@@ -24,16 +35,16 @@ jobs:
       - name: Bundle app
         run: |
           ./scripts/build-app.sh
-          ditto -c -k --keepParent build/ShakeThat.app "build/ShakeThat-$GITHUB_REF_NAME.zip"
+          ditto -c -k --keepParent build/ShakeThat.app "build/ShakeThat-$TAG.zip"
       # Attaches the zip to the release for this tag. If the release was made on GitHub first,
       # the zip is added to it; otherwise a draft release is created to review and publish.
       - name: Attach app to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ZIP="build/ShakeThat-$GITHUB_REF_NAME.zip"
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
+          ZIP="build/ShakeThat-$TAG.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$ZIP" --title "$GITHUB_REF_NAME" --generate-notes --draft
+            gh release create "$TAG" "$ZIP" --title "$TAG" --generate-notes --draft
           fi
